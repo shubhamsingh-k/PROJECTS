@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scorpion Cursor — Video Style</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+  body{cursor:none}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script>
+const canvas=document.getElementById("c");
+const ctx=canvas.getContext("2d");
+
+let W=innerWidth,H=innerHeight,DPR=1;
+function resize(){
+  W=innerWidth; H=innerHeight;
+  DPR=Math.min(devicePixelRatio||1,2);
+  canvas.width=W*DPR; canvas.height=H*DPR;
+  canvas.style.width=W+"px"; canvas.style.height=H+"px";
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+resize();
+addEventListener("resize",resize);
+
+const mouse={x:W*.5,y:H*.5};
+addEventListener("mousemove",e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+
+const TAU=Math.PI*2;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const hypot=Math.hypot;
+
+function point(x,y){return{x,y}}
+
+function setLength(p,from,len){
+  const dx=p.x-from.x,dy=p.y-from.y;
+  const d=hypot(dx,dy)||1;
+  p.x=from.x+dx/d*len;
+  p.y=from.y+dy/d*len;
+}
+
+function follow(p,leader,len){
+  setLength(p,leader,len);
+}
+
+function line(points,width=1,alpha=.7){
+  ctx.beginPath();
+  ctx.moveTo(points[0].x,points[0].y);
+  for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);
+  ctx.strokeStyle=`rgba(205,205,205,${alpha})`;
+  ctx.lineWidth=width;
+  ctx.lineCap="round";
+  ctx.lineJoin="round";
+  ctx.stroke();
+}
+
+function dot(p,r=1.5,a=.8){
+  ctx.beginPath();
+  ctx.arc(p.x,p.y,r,0,TAU);
+  ctx.fillStyle=`rgba(220,220,220,${a})`;
+  ctx.fill();
+}
+
+// Main spine: many short segments like the reference.
+const N=43;
+const spine=[];
+for(let i=0;i<N;i++){
+  spine.push(point(W*.5-i*10,H*.5));
+}
+
+const tailCount=25;
+const tail=[];
+for(let i=0;i<tailCount;i++){
+  tail.push(point(W*.5-i*9,H*.5));
+}
+
+// Large articulated legs visible in the reference.
+const legs=[];
+const legIndices=[4,8,12,17,22,27,32,37];
+for(let k=0;k<legIndices.length;k++){
+  legs.push({
+    index:legIndices[k],
+    side:k%2?1:-1,
+    phase:k*Math.PI*.65,
+    a:point(0,0),
+    b:point(0,0),
+    c:point(0,0)
+  });
+}
+
+// Tiny repeated ribs along the spine create the distinctive skeleton look.
+function update(t){
+  // Head / hip target has smooth lag, so the whole animal drags behind the cursor.
+  const head=spine[0];
+  head.x=lerp(head.x,mouse.x,.28);
+  head.y=lerp(head.y,mouse.y,.28);
+
+  // Spine follows the previous node at a fixed distance.
+  for(let i=1;i<N;i++){
+    follow(spine[i],spine[i-1],10.5);
+  }
+
+  // Tail starts at the rear and is deliberately longer.
+  tail[0].x=spine[N-1].x;
+  tail[0].y=spine[N-1].y;
+
+  for(let i=1;i<tailCount;i++){
+    const p=tail[i],q=tail[i-1];
+    const d=i/(tailCount-1);
+    const base=Math.atan2(p.y-q.y,p.x-q.x);
+    const curl=Math.sin(t*.0013+i*.18)*(.018+.03*d);
+    const a=base+curl;
+    const len=10.5-d*2.3;
+    p.x=q.x+Math.cos(a)*len;
+    p.y=q.y+Math.sin(a)*len;
+  }
+}
+
+function drawRibs(){
+  // Every spine node gets a small curved-ish pair of ribs.
+  for(let i=1;i<N-1;i++){
+    const p=spine[i];
+    const next=spine[i+1];
+    const prev=spine[i-1];
+    const a=Math.atan2(next.y-prev.y,next.x-prev.x);
+    const radius=8.5-Math.min(i*.045,2.2);
+
+    const l=point(
+      p.x+Math.cos(a+Math.PI/2)*radius,
+      p.y+Math.sin(a+Math.PI/2)*radius
+    );
+    const r=point(
+      p.x+Math.cos(a-Math.PI/2)*radius,
+      p.y+Math.sin(a-Math.PI/2)*radius
+    );
+
+    line([l,r],.9,.52);
+  }
+}
+
+function drawSpine(){
+  line(spine,1.7,.78);
+  for(let i=0;i<N;i++)dot(spine[i],1.25,.62);
+  drawRibs();
+}
+
+function drawTail(){
+  line(tail,1.65,.76);
+  for(let i=1;i<tail.length;i++){
+    const p=tail[i],q=tail[i-1];
+    const a=Math.atan2(q.y-p.y,q.x-p.x);
+    const r=7-i*.16;
+    const l=point(p.x+Math.cos(a+Math.PI/2)*r,p.y+Math.sin(a+Math.PI/2)*r);
+    const rr=point(p.x+Math.cos(a-Math.PI/2)*r,p.y+Math.sin(a-Math.PI/2)*r);
+    line([l,rr],.8,.48);
+    dot(p,1.1,.55);
+  }
+
+  // Small stinger
+  const p=tail[tail.length-1],q=tail[tail.length-2];
+  const a=Math.atan2(p.y-q.y,p.x-q.x);
+  const tip=point(p.x+Math.cos(a)*11,p.y+Math.sin(a)*11);
+  const l=point(tip.x+Math.cos(a+2.4)*4,tip.y+Math.sin(a+2.4)*4);
+  const r=point(tip.x+Math.cos(a-2.4)*4,tip.y+Math.sin(a-2.4)*4);
+  line([l,tip,r],1.1,.75);
+}
+
+function drawLeg(leg,t){
+  const i=leg.index;
+  const base=spine[i];
+  const tangent=Math.atan2(
+    spine[Math.min(i+2,N-1)].y-spine[Math.max(i-2,0)].y,
+    spine[Math.min(i+2,N-1)].x-spine[Math.max(i-2,0)].x
+  );
+  const normal=tangent+leg.side*Math.PI/2;
+
+  const swing=Math.sin(t*.006+leg.phase);
+  const forward=Math.cos(t*.004+leg.phase);
+
+  const L1=20+((i%5)*1.5);
+  const L2=20+((i%4)*2);
+
+  leg.a.x=base.x+Math.cos(normal)*L1+Math.cos(tangent)*forward*4;
+  leg.a.y=base.y+Math.sin(normal)*L1+Math.sin(tangent)*forward*4;
+
+  // Bent joint, like the angular legs in the video.
+  const bend=normal-leg.side*(.42+swing*.035);
+  leg.b.x=leg.a.x+Math.cos(bend)*L2;
+  leg.b.y=leg.a.y+Math.sin(bend)*L2;
+
+  const footA=tangent+leg.side*(Math.PI/2-.55);
+  leg.c.x=leg.b.x+Math.cos(footA)*(12+Math.abs(swing)*4);
+  leg.c.y=leg.b.y+Math.sin(footA)*(12+Math.abs(swing)*4);
+
+  line([base,leg.a,leg.b,leg.c],1.15,.68);
+  dot(leg.a,1.7,.75);
+  dot(leg.b,1.7,.75);
+  dot(leg.c,2.0,.8);
+
+  // Tiny "hair" / foot prong at the end.
+  const pa=footA+leg.side*.65;
+  const toe=point(leg.c.x+Math.cos(pa)*5,leg.c.y+Math.sin(pa)*5);
+  line([leg.c,toe],.9,.62);
+}
+
+function drawHead(){
+  const h=spine[0];
+  const p=spine[1];
+  const a=Math.atan2(h.y-p.y,h.x-p.x);
+
+  // Very small head, matching the thin skeletal appearance.
+  dot(h,2.2,.95);
+
+  // Two short antenna-like feelers.
+  for(const s of [-1,1]){
+    const b=point(
+      h.x+Math.cos(a+s*.6)*11,
+      h.y+Math.sin(a+s*.6)*11
+    );
+    const tip=point(
+      b.x+Math.cos(a+s*.9)*8,
+      b.y+Math.sin(a+s*.9)*8
+    );
+    line([h,b,tip],1,.7);
+    dot(tip,1.7,.8);
+  }
+}
+
+function drawCursor(){
+  // Keep the actual cursor hidden; a tiny bright point shows the target.
+  dot(mouse,1.6,.85);
+}
+
+function frame(t){
+  ctx.fillStyle="#000";
+  ctx.fillRect(0,0,W,H);
+
+  update(t);
+
+  // Legs first so the spine sits visually on top.
+  for(const leg of legs)drawLeg(leg,t);
+
+  drawTail();
+  drawSpine();
+  drawHead();
+  drawCursor();
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
